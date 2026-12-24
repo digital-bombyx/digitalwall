@@ -352,6 +352,8 @@ typedef struct _ITEM_APP_INFO
 	ENUM_TYPE_DATA type;
 	INT listview_id;
 
+	volatile LONG is_queued;
+
 	BOOLEAN is_loaded;
 } ITEM_APP_INFO, *PITEM_APP_INFO;
 

@@ -509,6 +509,8 @@ FORCEINLINE VOID _r_wnd_topzoder (
 // "keep the image" value was changed
 #define _r_toolbar_setbutton(hwnd, ctrl_id, command_id, string, style, state, image_id) _r_toolbar_setbutton (hwnd, ctrl_id, command_id, string, style, state, ((image_id) == I_DEFAULT) ? I_IMAGENONE : (image_id))
 #define _r_imagelist_setsize(himg, width, height) compat_imagelist_setsize (himg, width, height)
+// library passes INT_ERROR as is and the item is not inserted, it must be added to the end
+#define _r_listview_additem(hwnd, ctrl_id, item_id, string, image_id, group_id, lparam) _r_listview_additem (hwnd, ctrl_id, ((item_id) == INT_ERROR) ? _r_listview_getitemcount (hwnd, ctrl_id) : (item_id), string, image_id, group_id, lparam)
 #define _r_log(level, guid, title, description, code) _r_log (level, guid, title, code, description)
 #define _r_menu_popup(hmenu, hwnd, point, lparam) compat_menu_popup (hmenu, hwnd, point, lparam)
 #define _r_obj_addlistitem(list, item, out_index) _r_obj_addlistitem_ex (list, item, out_index)

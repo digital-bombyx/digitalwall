@@ -873,6 +873,9 @@ VOID _app_network_printlistviewtable (
 	ULONG app_hash, network_hash;
 	INT item_count;
 	BOOLEAN is_highlight = FALSE, is_refresh = FALSE;
+	PR_ARRAY hashes;
+
+	hashes = _r_obj_createarray (sizeof (ULONG), 0x40, NULL);
 
 	if (_r_config_getboolean (L"IsEnableHighlighting", TRUE, NULL) && _r_config_getboolean (L"IsHighlightConnection", TRUE, L"colors"))
 		is_highlight = TRUE;
@@ -887,7 +890,7 @@ VOID _app_network_printlistviewtable (
 		if (!string)
 			continue;
 
-		_app_listview_addnetworkitem (network_context->hwnd, network_hash);
+		_r_obj_addarrayitem (hashes, &network_hash, NULL);
 
 		if (ptr_network->app_hash && ptr_network->path)
 			_app_getfileinformation (ptr_network->path, ptr_network->app_hash, ptr_network->type, IDC_NETWORK);
@@ -901,6 +904,11 @@ VOID _app_network_printlistviewtable (
 	}
 
 	_r_queuedlock_releaseshared (&network_context->lock_network);
+
+	if (is_refresh)
+		_app_listview_addnetworkitems (network_context->hwnd, hashes);
+
+	_r_obj_dereference (hashes);
 
 	tab_context = _app_listview_getcontext (network_context->hwnd, INT_ERROR);
 

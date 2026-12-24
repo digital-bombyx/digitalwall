@@ -1611,8 +1611,8 @@ VOID _app_getfileinformation (
 
 	if (ptr_app_info)
 	{
-		// all information are already set!
-		if (ptr_app_info->is_loaded)
+		// all information are already set or will be set soon!
+		if (ptr_app_info->is_loaded || InterlockedCompareExchange (&ptr_app_info->is_queued, 0, 0))
 		{
 			_r_obj_dereference (ptr_app_info);
 			return;
@@ -1633,7 +1633,7 @@ VOID _app_getfileinformation (
 	}
 
 	// check for binary path is valid
-	if (_app_isappvalidbinary (path))
+	if (_app_isappvalidbinary (path) && !InterlockedCompareExchange (&ptr_app_info->is_queued, 1, 0))
 	{
 		_r_workqueue_queueitem (&file_queue, &_app_queue_fileinformation, ptr_app_info);
 	}
@@ -1666,6 +1666,7 @@ VOID NTAPI _app_queue_fileinformation (
 	_In_ PVOID arglist
 )
 {
+	PITEM_TAB_CONTEXT tab_context;
 	PITEM_APP_INFO ptr_app_info;
 	HANDLE hfile;
 	HWND hwnd;
@@ -1685,6 +1686,11 @@ VOID NTAPI _app_queue_fileinformation (
 		if (status != STATUS_OBJECT_NAME_NOT_FOUND && status != STATUS_OBJECT_PATH_NOT_FOUND && status != STATUS_ACCESS_DENIED)
 			_r_log (LOG_LEVEL_ERROR, NULL, L"_r_fs_openfile", ptr_app_info->path->buffer, status);
 
+		// allow to try again
+		InterlockedExchange (&ptr_app_info->is_queued, 0);
+
+		_r_obj_dereference (ptr_app_info);
+
 		return;
 	}
 
@@ -1700,7 +1706,15 @@ VOID NTAPI _app_queue_fileinformation (
 
 	// redraw listview
 	if (hwnd && _r_wnd_isvisible (hwnd, FALSE) && ptr_app_info->listview_id != 0)
+	{
 		_r_listview_redraw (hwnd, ptr_app_info->listview_id);
+
+		// information is requested once, but it can be shown by another list
+		tab_context = _app_listview_getcontext (hwnd, INT_ERROR);
+
+		if (tab_context && tab_context->listview_id != ptr_app_info->listview_id)
+			_r_listview_redraw (hwnd, tab_context->listview_id);
+	}
 
 	ptr_app_info->is_loaded = TRUE;
 

@@ -150,12 +150,27 @@ VOID _app_listview_addruleitem (
 	_app_listview_unlock (hwnd, listview_id);
 }
 
-VOID _app_listview_addnetworkitem (
+// adds all items at once: window repaints after every message from another thread, so adding one by one is slow
+VOID _app_listview_addnetworkitems (
 	_In_ HWND hwnd,
-	_In_ ULONG network_hash
+	_In_ PR_ARRAY hashes
 )
 {
-	_r_listview_additem (hwnd, IDC_NETWORK, INT_ERROR, LPSTR_TEXTCALLBACK, I_IMAGECALLBACK, I_GROUPIDCALLBACK, _app_listview_createcontext (network_hash));
+	PULONG hash_ptr;
+
+	if (GetWindowThreadProcessId (hwnd, NULL) != GetCurrentThreadId ())
+	{
+		SendMessageW (hwnd, WM_ADDCONNECTIONS, 0, (LPARAM)hashes);
+
+		return;
+	}
+
+	for (ULONG_PTR i = 0; i < _r_obj_getarraysize (hashes); i++)
+	{
+		hash_ptr = _r_obj_getarrayitem (hashes, i);
+
+		_r_listview_additem (hwnd, IDC_NETWORK, INT_ERROR, LPSTR_TEXTCALLBACK, I_IMAGECALLBACK, I_GROUPIDCALLBACK, _app_listview_createcontext (*hash_ptr));
+	}
 }
 
 VOID _app_listview_clearitems (

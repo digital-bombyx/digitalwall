@@ -1783,6 +1783,12 @@ INT_PTR CALLBACK DlgProc (
 			break;
 		}
 
+		case WM_ADDCONNECTIONS:
+		{
+			_app_listview_addnetworkitems (hwnd, (PR_ARRAY)lparam);
+			break;
+		}
+
 		case WM_NOTIFICATION:
 		{
 			HWND hnotify;

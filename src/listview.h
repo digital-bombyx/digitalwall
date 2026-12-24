@@ -57,9 +57,9 @@ VOID _app_listview_addruleitem (
 	_In_ BOOLEAN is_forapp
 );
 
-VOID _app_listview_addnetworkitem (
+VOID _app_listview_addnetworkitems (
 	_In_ HWND hwnd,
-	_In_ ULONG network_hash
+	_In_ PR_ARRAY hashes
 );
 
 VOID _app_listview_clearitems (
