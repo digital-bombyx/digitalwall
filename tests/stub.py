@@ -47,6 +47,21 @@ VOID TestHook (HWND hwnd, WPARAM op, LPARAM lp)
 	else if (op == 2) { SetFocus (GetDlgItem (hwnd, id)); _r_listview_setitemstate (hwnd, id, (INT)lp, LVIS_SELECTED, LVIS_SELECTED); }
 	else if (op == 3) _r_listview_setitemcheck (hwnd, id, (INT)lp, !_r_listview_isitemchecked (hwnd, id, (INT)lp));
 	else if (op == 4) { INT n = _r_listview_getitemcount (hwnd, id); for (INT i = 0; i < n; i++) _r_listview_setitemstate (hwnd, id, i, 0, LVIS_SELECTED); }
+	else if (op == 8)
+	{
+		TestLog (L"cells");
+		for (INT i = 0; i < _r_listview_getitemcount (hwnd, id); i++)
+		{
+			PITEM_LISTVIEW_CONTEXT c = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, id, i);
+			PR_STRING s;
+			WCHAR line[1024] = {0};
+			if (c->is_hidden || c->is_collapsed) continue;
+			for (INT j = 0; j < _r_listview_getcolumncount (hwnd, id); j++) { s = _r_listview_getitemtext (hwnd, id, i, j); wcscat_s (line, 1024, s ? s->buffer : L""); wcscat_s (line, 1024, L"|"); }
+			TestLog (L"cell %d|%s", i, line);
+		}
+	}
+	else if (op == 9) _app_listview_sort (hwnd, id, (LONG)lp, TRUE);
+	else if (op == 10) { _r_obj_movereference ((PVOID_PTR)&config.search_string, lp ? _r_obj_createstring (L"127.0.0.1") : NULL); _app_search_applyfilter (hwnd, id, config.search_string); }
 	else if (op == 5) _app_settab_id (hwnd, id);
 	else if (op == 6) { PITEM_LISTVIEW_CONTEXT c = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, id, (INT)lp); PR_STRING s = _app_gettooltipbylparam (hwnd, id, c->id_code); TestLog (L"tip %s", s ? s->buffer : L"-"); }
 	else if (op == 7) TestLog (L"tab %d", _app_listview_getcontext (hwnd, INT_ERROR)->listview_id);

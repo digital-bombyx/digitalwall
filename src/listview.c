@@ -150,20 +150,12 @@ VOID _app_listview_addruleitem (
 	_app_listview_unlock (hwnd, listview_id);
 }
 
-// adds all items at once: window repaints after every message from another thread, so adding one by one is slow
 VOID _app_listview_addnetworkitems (
 	_In_ HWND hwnd,
 	_In_ PR_ARRAY hashes
 )
 {
 	PULONG hash_ptr;
-
-	if (GetWindowThreadProcessId (hwnd, NULL) != GetCurrentThreadId ())
-	{
-		SendMessageW (hwnd, WM_ADDCONNECTIONS, 0, (LPARAM)hashes);
-
-		return;
-	}
 
 	for (ULONG_PTR i = 0; i < _r_obj_getarraysize (hashes); i++)
 	{
@@ -633,6 +625,9 @@ static INT __cdecl _app_listview_groupapps_sort (
 // names of the groups expanded by user (runtime only, window thread only)
 static PR_HASHTABLE expanded_groups = NULL;
 
+// the same for connections, but by app hash
+static PR_HASHTABLE expanded_connections = NULL;
+
 static BOOLEAN _app_listview_isgroupexpanded (
 	_In_ PR_STRING name
 )
@@ -644,59 +639,77 @@ VOID _app_listview_collapseall ()
 {
 	if (expanded_groups)
 		_r_obj_clearhashtable (expanded_groups);
+
+	if (expanded_connections)
+		_r_obj_clearhashtable (expanded_connections);
 }
 
 VOID _app_listview_expandselected (
 	_In_ HWND hwnd,
+	_In_ INT listview_id,
 	_In_ BOOLEAN is_expand
 )
 {
 	PITEM_LISTVIEW_CONTEXT context;
+	PR_HASHTABLE *groups_ptr;
 	PITEM_APP ptr_app;
-	ULONG name_hash;
+	ULONG group_hash;
 	INT item_id = INT_ERROR;
 	BOOLEAN is_changed = FALSE;
 
-	if (!expanded_groups)
-		expanded_groups = _r_obj_createhashtable (sizeof (BOOLEAN), 0x08, NULL);
+	if (listview_id != IDC_APPS_PROFILE && listview_id != IDC_NETWORK)
+		return;
 
-	while ((item_id = _r_listview_getnextselected (hwnd, IDC_APPS_PROFILE, item_id)) != INT_ERROR)
+	groups_ptr = (listview_id == IDC_NETWORK) ? &expanded_connections : &expanded_groups;
+
+	if (!*groups_ptr)
+		*groups_ptr = _r_obj_createhashtable (sizeof (BOOLEAN), 0x08, NULL);
+
+	while ((item_id = _r_listview_getnextselected (hwnd, listview_id, item_id)) != INT_ERROR)
 	{
-		context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, IDC_APPS_PROFILE, item_id);
+		context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, listview_id, item_id);
 
 		if (!context || !(is_expand ? context->group_count > 1 : context->is_expanded))
 			continue;
 
-		ptr_app = _app_getappitem ((ULONG)context->id_code);
-
-		if (!ptr_app)
-			continue;
-
-		if (!_r_obj_isstringempty (ptr_app->short_name))
+		if (listview_id == IDC_NETWORK)
 		{
-			name_hash = _r_str_gethash (&ptr_app->short_name->sr, TRUE);
+			group_hash = context->group_id;
+		}
+		else
+		{
+			ptr_app = _app_getappitem ((ULONG)context->id_code);
 
-			if (!is_expand)
-			{
-				_r_obj_removehashtableitem (expanded_groups, name_hash);
-			}
-			else if (!_r_obj_findhashtable (expanded_groups, name_hash))
-			{
-				_r_obj_addhashtableitem (expanded_groups, name_hash, &is_expand);
-			}
+			if (!ptr_app)
+				continue;
 
-			is_changed = TRUE;
+			group_hash = _r_obj_isstringempty (ptr_app->short_name) ? 0 : _r_str_gethash (&ptr_app->short_name->sr, TRUE);
+
+			_r_obj_dereference (ptr_app);
+
+			if (!group_hash)
+				continue;
 		}
 
-		_r_obj_dereference (ptr_app);
+		if (!is_expand)
+		{
+			_r_obj_removehashtableitem (*groups_ptr, group_hash);
+		}
+		else if (!_r_obj_findhashtable (*groups_ptr, group_hash))
+		{
+			_r_obj_addhashtableitem (*groups_ptr, group_hash, &is_expand);
+		}
+
+		is_changed = TRUE;
 	}
 
 	if (is_changed)
-		_app_listview_updateby_id (hwnd, IDC_APPS_PROFILE, PR_UPDATE_NOSETVIEW);
+		_app_listview_updateby_id (hwnd, listview_id, PR_UPDATE_NOSETVIEW);
 }
 
-static VOID _app_listview_groupapps_set (
+static VOID _app_listview_setgroup (
 	_In_ HWND hwnd,
+	_In_ INT listview_id,
 	_In_ INT item_id,
 	_Inout_ PITEM_LISTVIEW_CONTEXT context,
 	_In_ BOOLEAN is_collapsed,
@@ -715,11 +728,11 @@ static VOID _app_listview_groupapps_set (
 	context->group_count = group_count;
 
 	// invisible item must not be selected
-	if (is_collapsed && _r_listview_isitemselected (hwnd, IDC_APPS_PROFILE, item_id))
-		_r_listview_setitemstate (hwnd, IDC_APPS_PROFILE, item_id, 0, LVIS_SELECTED | LVIS_FOCUSED);
+	if (is_collapsed && _r_listview_isitemselected (hwnd, listview_id, item_id))
+		_r_listview_setitemstate (hwnd, listview_id, item_id, 0, LVIS_SELECTED | LVIS_FOCUSED);
 
 	if (is_changed)
-		_app_listview_updateitemby_id (hwnd, IDC_APPS_PROFILE, item_id);
+		_app_listview_updateitemby_id (hwnd, listview_id, item_id);
 }
 
 // collapse apps with the same name and the same state into one item
@@ -763,7 +776,7 @@ VOID _app_listview_groupapps (
 
 		if (!ptr_app || _r_obj_isstringempty (ptr_app->short_name) || _app_issystemhash (ptr_app->app_hash) || ptr_app->app_hash == config.my_hash)
 		{
-			_app_listview_groupapps_set (hwnd, i, context, FALSE, 0, 0, FALSE);
+			_app_listview_setgroup (hwnd, IDC_APPS_PROFILE, i, context, FALSE, 0, 0, FALSE);
 		}
 		else
 		{
@@ -795,15 +808,15 @@ VOID _app_listview_groupapps (
 		if (_app_listview_isgroupexpanded (items[first].name))
 		{
 			for (ULONG_PTR i = first; i < last; i++)
-				_app_listview_groupapps_set (hwnd, items[i].item_id, items[i].context, FALSE, 0, 1, TRUE);
+				_app_listview_setgroup (hwnd, IDC_APPS_PROFILE, items[i].item_id, items[i].context, FALSE, 0, 1, TRUE);
 
 			continue;
 		}
 
-		_app_listview_groupapps_set (hwnd, items[first].item_id, items[first].context, FALSE, 0, (ULONG)(last - first), FALSE);
+		_app_listview_setgroup (hwnd, IDC_APPS_PROFILE, items[first].item_id, items[first].context, FALSE, 0, (ULONG)(last - first), FALSE);
 
 		for (ULONG_PTR i = first + 1; i < last; i++)
-			_app_listview_groupapps_set (hwnd, items[i].item_id, items[i].context, TRUE, items[first].app_hash, 0, FALSE);
+			_app_listview_setgroup (hwnd, IDC_APPS_PROFILE, items[i].item_id, items[i].context, TRUE, items[first].app_hash, 0, FALSE);
 	}
 
 	_app_listview_unlock (hwnd, IDC_APPS_PROFILE);
@@ -812,6 +825,184 @@ VOID _app_listview_groupapps (
 		_r_obj_dereference (items[i].name);
 
 	_r_mem_free (items);
+}
+
+typedef struct _ITEM_GROUPCONNECTION
+{
+	PITEM_LISTVIEW_CONTEXT context;
+	INT priority;
+	INT item_id;
+} ITEM_GROUPCONNECTION, *PITEM_GROUPCONNECTION;
+
+static INT __cdecl _app_listview_groupconnections_sort (
+	_In_ const void* ptr1,
+	_In_ const void* ptr2
+)
+{
+	PITEM_GROUPCONNECTION item1 = (PITEM_GROUPCONNECTION)ptr1;
+	PITEM_GROUPCONNECTION item2 = (PITEM_GROUPCONNECTION)ptr2;
+
+	if (item1->context->group_id != item2->context->group_id)
+		return (item1->context->group_id < item2->context->group_id) ? -1 : 1;
+
+	if (item1->priority != item2->priority)
+		return (item1->priority > item2->priority) ? -1 : 1;
+
+	if (item1->context->id_code != item2->context->id_code)
+		return (item1->context->id_code < item2->context->id_code) ? -1 : 1;
+
+	return 0;
+}
+
+// collapse connections of the same app into one item
+VOID _app_listview_groupconnections (
+	_In_ HWND hwnd
+)
+{
+	PITEM_GROUPCONNECTION items;
+	PITEM_LISTVIEW_CONTEXT context;
+	PITEM_NETWORK ptr_network;
+	ULONG_PTR count = 0, first, last;
+	LONG64 download, upload, total;
+	INT total_count;
+	BOOLEAN is_enabled, is_expanded;
+
+	total_count = _r_listview_getitemcount (hwnd, IDC_NETWORK);
+
+	if (!total_count)
+		return;
+
+	// search is for connections, so show them all
+	is_enabled = _r_config_getboolean (L"IsGroupApps", TRUE, NULL) && _r_obj_isstringempty (config.search_string);
+	items = (PITEM_GROUPCONNECTION)_r_mem_allocate (sizeof (ITEM_GROUPCONNECTION) * total_count);
+
+	for (INT i = 0; i < total_count; i++)
+	{
+		context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, IDC_NETWORK, i);
+
+		if (!context)
+			continue;
+
+		ptr_network = _app_network_getitem ((ULONG)context->id_code);
+
+		context->group_id = 0;
+		context->group_download = INT_ERROR;
+		context->group_upload = INT_ERROR;
+		context->group_total = INT_ERROR;
+
+		if (ptr_network)
+		{
+			context->group_id = ptr_network->app_hash;
+
+			if (ptr_network->is_stats_initialized && !_InterlockedCompareExchange (&ptr_network->traffic_error, 0, 0))
+			{
+				context->group_download = _InterlockedCompareExchange64 (&ptr_network->download_speed, 0, 0);
+				context->group_upload = _InterlockedCompareExchange64 (&ptr_network->upload_speed, 0, 0);
+				context->group_total = _InterlockedCompareExchange64 (&ptr_network->download_total, 0, 0) + _InterlockedCompareExchange64 (&ptr_network->upload_total, 0, 0);
+			}
+
+			_r_obj_dereference (ptr_network);
+		}
+
+		if (!ptr_network || !is_enabled)
+		{
+			_app_listview_setgroup (hwnd, IDC_NETWORK, i, context, FALSE, 0, 0, FALSE);
+
+			continue;
+		}
+
+		items[count].context = context;
+		items[count].item_id = i;
+
+		// keep the item which represents the group, otherwise selection jumps
+		if (context->group_count > 1)
+		{
+			items[count].priority = 2;
+		}
+		else
+		{
+			items[count].priority = _r_listview_isitemselected (hwnd, IDC_NETWORK, i) ? 1 : 0;
+		}
+
+		count += 1;
+	}
+
+	if (count)
+		qsort (items, count, sizeof (ITEM_GROUPCONNECTION), &_app_listview_groupconnections_sort);
+
+	for (first = 0; first < count; first = last)
+	{
+		context = items[first].context;
+		download = upload = total = INT_ERROR;
+
+		for (last = first; last < count && items[last].context->group_id == context->group_id; last++)
+		{
+			if (items[last].context->group_total == INT_ERROR)
+				continue;
+
+			download = max (download, 0) + items[last].context->group_download;
+			upload = max (upload, 0) + items[last].context->group_upload;
+			total = max (total, 0) + items[last].context->group_total;
+		}
+
+		is_expanded = (last - first) > 1 && expanded_connections && _r_obj_findhashtable (expanded_connections, context->group_id);
+
+		for (ULONG_PTR i = first; i < last; i++)
+		{
+			items[i].context->group_download = download;
+			items[i].context->group_upload = upload;
+			items[i].context->group_total = total;
+
+			if (is_expanded)
+			{
+				_app_listview_setgroup (hwnd, IDC_NETWORK, items[i].item_id, items[i].context, FALSE, 0, 1, TRUE);
+			}
+			else if (i == first)
+			{
+				_app_listview_setgroup (hwnd, IDC_NETWORK, items[i].item_id, items[i].context, FALSE, 0, (ULONG)(last - first), FALSE);
+			}
+			else
+			{
+				_app_listview_setgroup (hwnd, IDC_NETWORK, items[i].item_id, items[i].context, TRUE, (ULONG)context->id_code, 0, FALSE);
+			}
+		}
+	}
+
+	_r_mem_free (items);
+}
+
+// if the item represents a group, then another connection takes its place together with selection
+VOID _app_listview_deleteconnection (
+	_In_ HWND hwnd,
+	_In_ INT item_id
+)
+{
+	PITEM_LISTVIEW_CONTEXT context, next_context;
+	UINT state;
+
+	context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, IDC_NETWORK, item_id);
+
+	if (context && context->group_count > 1)
+	{
+		for (INT i = 0; i < _r_listview_getitemcount (hwnd, IDC_NETWORK); i++)
+		{
+			next_context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, IDC_NETWORK, i);
+
+			if (!next_context || !next_context->is_collapsed || next_context->group_id != context->group_id)
+				continue;
+
+			state = (UINT)SendDlgItemMessageW (hwnd, IDC_NETWORK, LVM_GETITEMSTATE, (WPARAM)item_id, LVIS_SELECTED | LVIS_FOCUSED);
+
+			_app_listview_setgroup (hwnd, IDC_NETWORK, i, next_context, FALSE, 0, context->group_count, FALSE);
+
+			if (state)
+				_r_listview_setitemstate (hwnd, IDC_NETWORK, i, state, state);
+
+			break;
+		}
+	}
+
+	_r_listview_deleteitem (hwnd, IDC_NETWORK, item_id);
 }
 
 // invisible items must not be affected by commands, but grouped items must be affected together with the item which represents them
@@ -1034,6 +1225,9 @@ VOID _app_listview_refreshgroups (
 	if (listview_id == IDC_APPS_PROFILE)
 		_app_listview_groupapps (hwnd);
 
+	if (listview_id == IDC_NETWORK)
+		_app_listview_groupconnections (hwnd);
+
 	total_count = _r_listview_getitemcount (hwnd, listview_id);
 
 	for (INT i = 0; i < total_count; i++)
@@ -1049,7 +1243,7 @@ VOID _app_listview_refreshgroups (
 			item_count = 1;
 
 			// item represents several apps
-			if (listview_id == IDC_APPS_PROFILE)
+			if (listview_id == IDC_APPS_PROFILE || listview_id == IDC_NETWORK)
 			{
 				context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, listview_id, i);
 
@@ -1305,6 +1499,66 @@ VOID _app_listview_setview (
 	_r_listview_setview (hwnd, listview_id, LV_VIEW_DETAILS);
 }
 
+// connections of one app are always together, their order inside of the group is not decided here
+static INT _app_listview_compare_groups (
+	_In_ HWND hwnd,
+	_In_ PITEM_LISTVIEW_CONTEXT context1,
+	_In_ PITEM_LISTVIEW_CONTEXT context2,
+	_In_ INT item_id1,
+	_In_ INT item_id2,
+	_In_ LONG column_id
+)
+{
+	PR_STRING string1 = NULL, string2 = NULL;
+	LONG64 value1, value2;
+	INT result = 0;
+
+	if (column_id >= 9 && column_id <= 11)
+	{
+		value1 = (column_id == 9) ? context1->group_download : ((column_id == 10) ? context1->group_upload : context1->group_total);
+		value2 = (column_id == 9) ? context2->group_download : ((column_id == 10) ? context2->group_upload : context2->group_total);
+
+		if (value1 != value2)
+			return (value1 < value2) ? -1 : 1;
+	}
+	else if (column_id != 0)
+	{
+		// address, port and so on are different inside of the group
+		if (context1->group_count == 1 && !context1->is_expanded)
+			string1 = _r_listview_getitemtext (hwnd, IDC_NETWORK, item_id1, column_id);
+
+		if (context2->group_count == 1 && !context2->is_expanded)
+			string2 = _r_listview_getitemtext (hwnd, IDC_NETWORK, item_id2, column_id);
+
+		result = _r_str_compare_logical (string1 ? string1->buffer : L"", string2 ? string2->buffer : L"");
+
+		if (string1)
+			_r_obj_clearreference ((PVOID_PTR)&string1);
+
+		if (string2)
+			_r_obj_clearreference ((PVOID_PTR)&string2);
+
+		if (result)
+			return result;
+	}
+
+	string1 = _app_network_getappname (context1->id_code);
+	string2 = _app_network_getappname (context2->id_code);
+
+	result = _r_str_compare_logical (string1 ? string1->buffer : L"", string2 ? string2->buffer : L"");
+
+	if (string1)
+		_r_obj_dereference (string1);
+
+	if (string2)
+		_r_obj_dereference (string2);
+
+	if (result)
+		return result;
+
+	return (context1->group_id < context2->group_id) ? -1 : 1;
+}
+
 INT CALLBACK _app_listview_compare_callback (
 	_In_ LPARAM lparam1,
 	_In_ LPARAM lparam2,
@@ -1339,6 +1593,22 @@ INT CALLBACK _app_listview_compare_callback (
 
 	is_descend = _r_config_getboolean (L"SortIsDescending", FALSE, section_name);
 	column_id = _r_config_getlong (L"SortColumn", 0, section_name);
+
+	if (listview_id == IDC_NETWORK)
+	{
+		PITEM_LISTVIEW_CONTEXT group1, group2;
+
+		group1 = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, listview_id, item_id1);
+		group2 = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, listview_id, item_id2);
+
+		// zero is for disabled grouping
+		if (group1 && group2 && group1->group_id != group2->group_id && (group1->group_count || group1->is_collapsed) && (group2->group_count || group2->is_collapsed))
+		{
+			result = _app_listview_compare_groups (hwnd, group1, group2, item_id1, item_id2, column_id);
+
+			return is_descend ? -result : result;
+		}
+	}
 
 	if ((_r_listview_getstyle_ex (hwnd, listview_id) & LVS_EX_CHECKBOXES) != 0)
 	{

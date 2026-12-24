@@ -74,6 +74,11 @@ BOOLEAN _app_network_isvalidconnection (
 	_In_ LPCVOID address
 );
 
+_Ret_maybenull_
+PR_STRING _app_network_getappname (
+	_In_ ULONG_PTR network_hash
+);
+
 VOID _app_network_printlistviewtable (
 	_Inout_ PITEM_NETWORK_CONTEXT context
 );

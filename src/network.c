@@ -862,6 +862,38 @@ BOOLEAN _app_network_isvalidconnection (
 	}
 }
 
+_Ret_maybenull_
+PR_STRING _app_network_getappname (
+	_In_ ULONG_PTR network_hash
+)
+{
+	PITEM_NETWORK ptr_network;
+	PITEM_APP ptr_app;
+	PR_STRING string = NULL;
+
+	ptr_network = _app_network_getitem ((ULONG)network_hash);
+
+	if (!ptr_network)
+		return NULL;
+
+	ptr_app = _app_getappitem (ptr_network->app_hash);
+
+	if (ptr_app)
+	{
+		string = _app_getappdisplayname (ptr_app, TRUE);
+
+		_r_obj_dereference (ptr_app);
+	}
+	else if (!_r_obj_isstringempty (ptr_network->path))
+	{
+		string = _r_obj_createstring (_r_path_getbasename (&ptr_network->path->sr));
+	}
+
+	_r_obj_dereference (ptr_network);
+
+	return string;
+}
+
 VOID _app_network_printlistviewtable (
 	_Inout_ PITEM_NETWORK_CONTEXT network_context
 )
@@ -874,6 +906,14 @@ VOID _app_network_printlistviewtable (
 	INT item_count;
 	BOOLEAN is_highlight = FALSE, is_refresh = FALSE;
 	PR_ARRAY hashes;
+
+	// lists are changed only by the window thread, it is also much faster: window does not repaint after every item
+	if (GetWindowThreadProcessId (network_context->hwnd, NULL) != GetCurrentThreadId ())
+	{
+		SendMessageW (network_context->hwnd, WM_CONNECTIONS, 0, (LPARAM)network_context);
+
+		return;
+	}
 
 	hashes = _r_obj_createarray (sizeof (ULONG), 0x40, NULL);
 
@@ -910,24 +950,8 @@ VOID _app_network_printlistviewtable (
 
 	_r_obj_dereference (hashes);
 
-	tab_context = _app_listview_getcontext (network_context->hwnd, INT_ERROR);
-
-	// refresh network tab (traffic counters change on every pass)
-	if (is_refresh)
-	{
-		_app_listview_updateby_id (network_context->hwnd, IDC_NETWORK, PR_UPDATE_NORESIZE);
-	}
-	else if (tab_context && tab_context->listview_id == IDC_NETWORK) // hidden list gets sorted when its tab is selected
-	{
-		_r_listview_redraw (network_context->hwnd, IDC_NETWORK);
-		_app_listview_sort (network_context->hwnd, IDC_NETWORK, INT_ERROR, FALSE);
-	}
-
 	// remove closed connections from list
 	item_count = _r_listview_getitemcount (network_context->hwnd, IDC_NETWORK);
-
-	if (!item_count)
-		return;
 
 	for (INT i = item_count - 1; i != INT_ERROR; i--)
 	{
@@ -936,7 +960,7 @@ VOID _app_network_printlistviewtable (
 		if (_r_obj_findhashtable (network_context->checker_ptr, network_hash))
 			continue;
 
-		_r_listview_deleteitem (network_context->hwnd, IDC_NETWORK, i);
+		_app_listview_deleteconnection (network_context->hwnd, i);
 
 		app_hash = _app_network_getappitem (network_hash);
 
@@ -944,6 +968,24 @@ VOID _app_network_printlistviewtable (
 
 		if (app_hash && is_highlight)
 			_app_listview_updateby_param (network_context->hwnd, app_hash, PR_SETITEM_REDRAW, TRUE); // redraw listview item
+	}
+
+	tab_context = _app_listview_getcontext (network_context->hwnd, INT_ERROR);
+
+	// hidden list gets updated when its tab is selected
+	if (!tab_context || tab_context->listview_id != IDC_NETWORK)
+		return;
+
+	// refresh network tab (traffic counters change on every pass)
+	if (is_refresh)
+	{
+		_app_listview_updateby_id (network_context->hwnd, IDC_NETWORK, PR_UPDATE_NORESIZE);
+	}
+	else
+	{
+		_app_listview_refreshgroups (network_context->hwnd, IDC_NETWORK);
+		_app_listview_sort (network_context->hwnd, IDC_NETWORK, INT_ERROR, FALSE);
+		_r_listview_redraw (network_context->hwnd, IDC_NETWORK);
 	}
 }
 

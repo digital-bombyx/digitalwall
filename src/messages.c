@@ -592,6 +592,17 @@ VOID _app_message_contextmenu (
 			_r_obj_movereference ((PVOID_PTR)&localized_string, _r_obj_concatstrings (2, _r_locale_getstring (IDS_SHOWINLIST), L"\tEnter"));
 			_r_menu_additem_ex (hmenu, IDM_PROPERTIES, localized_string->buffer, MF_DEFAULT);
 
+			context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, listview_id, lpnmlv->iItem);
+
+			if (context && context->group_count > 1)
+			{
+				_r_menu_additem (hmenu, IDM_GROUP_EXPAND, _r_locale_getstring (IDS_GROUP_EXPAND));
+			}
+			else if (context && context->is_expanded)
+			{
+				_r_menu_additem (hmenu, IDM_GROUP_COLLAPSE, _r_locale_getstring (IDS_GROUP_COLLAPSE));
+			}
+
 			_r_obj_movereference ((PVOID_PTR)&localized_string, _r_obj_concatstrings (2, _r_locale_getstring (IDS_OPENRULESEDITOR), L"..."));
 			_r_menu_additem (hmenu, IDM_OPENRULESEDITOR, localized_string->buffer);
 
@@ -627,7 +638,7 @@ VOID _app_message_contextmenu (
 
 			if (ptr_network)
 			{
-				if (ptr_network->af != AF_INET || ptr_network->state != MIB_TCP_STATE_ESTAB)
+				if (ptr_network->af != AF_INET || ptr_network->state != MIB_TCP_STATE_ESTAB || (context && context->group_count > 1))
 					_r_menu_enableitem (hmenu, IDM_DELETE, FALSE, FALSE);
 
 				_r_obj_dereference (ptr_network);
@@ -848,7 +859,7 @@ LONG_PTR _app_message_custdraw (
 						{
 							app_hash = ptr_network->app_hash;
 							is_systemapp = _app_isappfromsystem (ptr_network->path, app_hash);
-							is_validconnection = ptr_network->is_connection;
+							is_validconnection = (((PITEM_LISTVIEW_CONTEXT)lpnmlv->nmcd.lItemlParam)->group_count > 1) ? _app_network_isapphaveconnection (app_hash) : ptr_network->is_connection;
 
 							_r_obj_dereference (ptr_network);
 						}
@@ -1097,37 +1108,45 @@ VOID _app_displayinfonetwork_callback (
 )
 {
 	WCHAR bytes_string[0x40];
-	PITEM_APP ptr_app;
+	PITEM_LISTVIEW_CONTEXT context;
 	PR_STRING string;
 	LPCWSTR name;
 	LONG64 bytes_value;
 	LONG icon_id = 0;
+	BOOLEAN is_group;
+
+	context = (PITEM_LISTVIEW_CONTEXT)lpnmlv->item.lParam;
+	is_group = context && context->group_count > 1;
 
 	// set text
 	if ((lpnmlv->item.mask & LVIF_TEXT) == LVIF_TEXT)
 	{
+		// item represents several connections, it has only name and traffic
+		if (is_group && lpnmlv->item.iSubItem >= 1 && lpnmlv->item.iSubItem <= 8)
+		{
+			_r_str_copy (lpnmlv->item.pszText, lpnmlv->item.cchTextMax, L"");
+
+			return;
+		}
+
 		switch (lpnmlv->item.iSubItem)
 		{
 			case 0:
 			{
-				ptr_app = _app_getappitem (ptr_network->app_hash);
+				string = _app_network_getappname (context ? context->id_code : 0);
 
-				if (ptr_app)
+				if (string)
 				{
-					string = _app_getappdisplayname (ptr_app, TRUE);
-
-					if (string)
+					if (is_group)
+					{
+						_r_str_printf (lpnmlv->item.pszText, lpnmlv->item.cchTextMax, L"%s (%" TEXT (PR_ULONG) L")", string->buffer, context->group_count);
+					}
+					else
 					{
 						_r_str_copy (lpnmlv->item.pszText, lpnmlv->item.cchTextMax, string->buffer);
-
-						_r_obj_dereference (string);
 					}
 
-					_r_obj_dereference (ptr_app);
-				}
-				else if (!_r_obj_isstringempty (ptr_network->path))
-				{
-					_r_str_copy (lpnmlv->item.pszText, lpnmlv->item.cchTextMax, _r_path_getbasename (&ptr_network->path->sr));
+					_r_obj_dereference (string);
 				}
 
 				break;
@@ -1225,16 +1244,20 @@ VOID _app_displayinfonetwork_callback (
 			case 10:
 			case 11:
 			{
-				if (ptr_network->protocol == IPPROTO_UDP && _InterlockedCompareExchange (&ptr_network->traffic_error, 0, 0))
+				if (!is_group && ptr_network->protocol == IPPROTO_UDP && _InterlockedCompareExchange (&ptr_network->traffic_error, 0, 0))
 				{
 					_r_str_copy (lpnmlv->item.pszText, lpnmlv->item.cchTextMax, L"\x2014");
 					break;
 				}
 
-				if (!ptr_network->is_stats_initialized)
+				if (is_group ? context->group_total == INT_ERROR : !ptr_network->is_stats_initialized)
 					break;
 
-				if (lpnmlv->item.iSubItem == 9)
+				if (is_group)
+				{
+					bytes_value = (lpnmlv->item.iSubItem == 9) ? context->group_download : ((lpnmlv->item.iSubItem == 10) ? context->group_upload : context->group_total);
+				}
+				else if (lpnmlv->item.iSubItem == 9)
 				{
 					bytes_value = _InterlockedCompareExchange64 (&ptr_network->download_speed, 0, 0);
 				}
@@ -1716,6 +1739,7 @@ VOID _app_command_delete (
 {
 	R_STRINGREF crlf = PR_STRINGREF_INIT (SZ_CRLF);
 	PITEM_TAB_CONTEXT tab_context;
+	PITEM_LISTVIEW_CONTEXT context;
 	R_STRINGBUILDER sb;
 	PITEM_NETWORK ptr_network;
 	PR_HASHTABLE apps_checker;
@@ -1885,7 +1909,10 @@ VOID _app_command_delete (
 			if (!ptr_network)
 				continue;
 
-			if (ptr_network->af == AF_INET && ptr_network->state == MIB_TCP_STATE_ESTAB)
+			context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, tab_context->listview_id, i);
+
+			// collapsed group must be expanded first, never close all connections at once
+			if (ptr_network->af == AF_INET && ptr_network->state == MIB_TCP_STATE_ESTAB && !(context && context->group_count > 1))
 			{
 				RtlZeroMemory (&tcprow, sizeof (MIB_TCPROW));
 
@@ -1982,6 +2009,7 @@ VOID _app_command_openeditor (
 	_In_ HWND hwnd
 )
 {
+	PITEM_LISTVIEW_CONTEXT group_context;
 	PITEM_TAB_CONTEXT tab_context;
 	PITEM_NETWORK ptr_network;
 	PEDITOR_CONTEXT context;
@@ -2047,7 +2075,9 @@ VOID _app_command_openeditor (
 
 				if (ptr_network)
 				{
-					_r_obj_movereference ((PVOID_PTR)&ptr_rule->name, _r_listview_getitemtext (hwnd, tab_context->listview_id, item_id, 0));
+					group_context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, tab_context->listview_id, item_id);
+
+					_r_obj_movereference ((PVOID_PTR)&ptr_rule->name, _app_network_getappname (hash_code));
 
 					if (ptr_network->app_hash && !_r_obj_isstringempty (ptr_network->path))
 					{
@@ -2068,6 +2098,14 @@ VOID _app_command_openeditor (
 						}
 
 						_r_obj_addhashtableitem (ptr_rule->apps, ptr_network->app_hash, NULL);
+					}
+
+					// group has no address, so the rule is only for the app
+					if (group_context && group_context->group_count > 1)
+					{
+						_r_obj_dereference (ptr_network);
+
+						break;
 					}
 
 					ptr_rule->protocol = ptr_network->protocol;

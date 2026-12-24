@@ -1783,9 +1783,9 @@ INT_PTR CALLBACK DlgProc (
 			break;
 		}
 
-		case WM_ADDCONNECTIONS:
+		case WM_CONNECTIONS:
 		{
-			_app_listview_addnetworkitems (hwnd, (PR_ARRAY)lparam);
+			_app_network_printlistviewtable ((PITEM_NETWORK_CONTEXT)lparam);
 			break;
 		}
 
@@ -2326,9 +2326,9 @@ INT_PTR CALLBACK DlgProc (
 					if (lpnmlv->hdr.idFrom >= IDC_APPS_PROFILE && lpnmlv->hdr.idFrom <= IDC_NETWORK)
 					{
 						// expand the group
-						if (lpnmlv->hdr.idFrom == IDC_APPS_PROFILE)
+						if (lpnmlv->hdr.idFrom == IDC_APPS_PROFILE || lpnmlv->hdr.idFrom == IDC_NETWORK)
 						{
-							PITEM_LISTVIEW_CONTEXT context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, IDC_APPS_PROFILE, lpnmlv->iItem);
+							PITEM_LISTVIEW_CONTEXT context = (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, (INT)(INT_PTR)lpnmlv->hdr.idFrom, lpnmlv->iItem);
 							LVHITTESTINFO hit_test = {0};
 
 							if (context && context->group_count > 1)
@@ -2339,7 +2339,7 @@ INT_PTR CALLBACK DlgProc (
 
 								// fast clicks on checkbox are not a double click
 								if (hit_test.flags != LVHT_ONITEMSTATEICON)
-									_app_listview_expandselected (hwnd, TRUE);
+									_app_listview_expandselected (hwnd, (INT)(INT_PTR)lpnmlv->hdr.idFrom, TRUE);
 
 								break;
 							}
@@ -2699,6 +2699,7 @@ INT_PTR CALLBACK DlgProc (
 
 					_app_listview_collapseall ();
 					_app_listview_updateby_id (hwnd, IDC_APPS_PROFILE, PR_UPDATE_FORCE);
+					_app_listview_updateby_id (hwnd, IDC_NETWORK, 0);
 
 					break;
 				}
@@ -2706,7 +2707,13 @@ INT_PTR CALLBACK DlgProc (
 				case IDM_GROUP_EXPAND:
 				case IDM_GROUP_COLLAPSE:
 				{
-					_app_listview_expandselected (hwnd, ctrl_id == IDM_GROUP_EXPAND);
+					PITEM_TAB_CONTEXT tab_context;
+
+					tab_context = _app_listview_getcontext (hwnd, INT_ERROR);
+
+					if (tab_context)
+						_app_listview_expandselected (hwnd, tab_context->listview_id, ctrl_id == IDM_GROUP_EXPAND);
+
 					break;
 				}
 

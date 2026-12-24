@@ -263,6 +263,8 @@ PR_STRING _app_gettooltipbylparam (
 	_In_ LONG_PTR lparam
 )
 {
+	PITEM_LISTVIEW_CONTEXT context;
+	INT item_id;
 	PR_STRING string1, string2;
 	PITEM_NETWORK ptr_network;
 	R_STRINGBUILDER sb;
@@ -394,7 +396,18 @@ PR_STRING _app_gettooltipbylparam (
 			if (!ptr_network)
 				break;
 
-			_app_getapptooltipstring (&sb, ptr_network->app_hash, ptr_network);
+			// group has no address
+			item_id = _app_listview_finditem (hwnd, listview_id, lparam);
+			context = (item_id != INT_ERROR) ? (PITEM_LISTVIEW_CONTEXT)_r_listview_getitemlparam (hwnd, listview_id, item_id) : NULL;
+
+			if (context && context->group_count > 1 && _app_isappfound (ptr_network->app_hash))
+			{
+				_app_getapptooltipstring (&sb, ptr_network->app_hash, NULL);
+			}
+			else
+			{
+				_app_getapptooltipstring (&sb, ptr_network->app_hash, ptr_network);
+			}
 
 			_r_obj_dereference (ptr_network);
 

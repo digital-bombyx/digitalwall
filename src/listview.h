@@ -17,6 +17,12 @@ typedef struct _ITEM_LISTVIEW_CONTEXT
 
 	ULONG leader_id; // app hash of item which represents this one
 	ULONG group_count; // number of items represented by this one (0 or 1 - not grouped)
+
+	// connections only
+	ULONG group_id; // app hash
+	LONG64 group_download; // sum for all connections of the app, INT_ERROR - unknown
+	LONG64 group_upload;
+	LONG64 group_total;
 } ITEM_LISTVIEW_CONTEXT, *PITEM_LISTVIEW_CONTEXT;
 
 #define PR_SETITEM_REDRAW 0x0001
@@ -166,10 +172,20 @@ VOID _app_listview_groupapps (
 	_In_ HWND hwnd
 );
 
+VOID _app_listview_groupconnections (
+	_In_ HWND hwnd
+);
+
+VOID _app_listview_deleteconnection (
+	_In_ HWND hwnd,
+	_In_ INT item_id
+);
+
 VOID _app_listview_collapseall ();
 
 VOID _app_listview_expandselected (
 	_In_ HWND hwnd,
+	_In_ INT listview_id,
 	_In_ BOOLEAN is_expand
 );
 
