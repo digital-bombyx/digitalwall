@@ -107,6 +107,14 @@ def prepare(project, build):
     f.body('_app_wufixenable', '\treturn;')
     f.save()
 
+    # report a connection painted before it got into its group
+    f = Source(build / 'src' / 'messages.c')
+    f.replace('\t\t\t\t\tif (listview_id == IDC_NETWORK)\n\t\t\t\t\t{\n\t\t\t\t\t\tptr_network = _app_network_getitem (index);\n',
+              '\t\t\t\t\tif (listview_id == IDC_NETWORK)\n\t\t\t\t\t{\n'
+              '\t\t\t\t\t\tTestLog (((PITEM_LISTVIEW_CONTEXT)lpnmlv->nmcd.lItemlParam)->group_count ? L"painted" : L"flash");\n'
+              '\t\t\t\t\t\tptr_network = _app_network_getitem (index);\n')
+    f.save()
+
     # any WFP call left terminates the copy
     for path in (build / 'src').glob('*.c'):
         f = Source(path)

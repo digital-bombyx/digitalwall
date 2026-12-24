@@ -52,6 +52,15 @@ a.cmd(349);ck('grouping is switched off',text()==[me]*7,text());a.cmd(349);ck('a
 for t in(106,112):a.op(5,0,t);time.sleep(.3)
 ck('grouped after switching tabs',text()==[f'{me} (7)'],text())
 
+# new and closed connections must not flash before they are grouped
+a.log();l=''
+for _ in range(4):
+    x=connect();time.sleep(2.2)
+    for s in x:s.close()
+    l+=a.log()
+ck('list is painted',l.count('painted')>10,l.count('painted'));ck('no ungrouped rows are painted',l.count('flash')==0,l.count('flash'))
+ck('group is back',wait(lambda:text()==[f'{me} (7)']),text())
+
 # the row which represents the group is closed, selection must survive
 select(shown()[0])
 for l in links:

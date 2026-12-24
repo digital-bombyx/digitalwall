@@ -436,9 +436,6 @@ VOID _app_listview_updateby_id (
 
 	if ((flags & PR_UPDATE_FORCE) || (listview_id == tab_context->listview_id))
 	{
-		if (!(flags & PR_UPDATE_NOREDRAW))
-			_r_listview_redraw (hwnd, listview_id);
-
 		if (!(flags & PR_UPDATE_NOSETVIEW))
 		{
 			_app_listview_setfont (hwnd, listview_id);
@@ -453,6 +450,10 @@ VOID _app_listview_updateby_id (
 
 		if (!(flags & PR_UPDATE_NORESIZE))
 			_app_listview_resize (hwnd, listview_id, FALSE);
+
+		// the last one, otherwise items are visible for a moment before they are grouped
+		if (!(flags & PR_UPDATE_NOREDRAW))
+			_r_listview_redraw (hwnd, listview_id);
 	}
 
 	_app_refreshstatus (hwnd);

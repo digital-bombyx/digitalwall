@@ -904,7 +904,7 @@ VOID _app_network_printlistviewtable (
 	ULONG_PTR enum_key = 0;
 	ULONG app_hash, network_hash;
 	INT item_count;
-	BOOLEAN is_highlight = FALSE, is_refresh = FALSE;
+	BOOLEAN is_current, is_highlight = FALSE, is_refresh = FALSE;
 	PR_ARRAY hashes;
 
 	// lists are changed only by the window thread, it is also much faster: window does not repaint after every item
@@ -945,6 +945,13 @@ VOID _app_network_printlistviewtable (
 
 	_r_queuedlock_releaseshared (&network_context->lock_network);
 
+	tab_context = _app_listview_getcontext (network_context->hwnd, INT_ERROR);
+	is_current = tab_context && tab_context->listview_id == IDC_NETWORK;
+
+	// do not show new items until they are grouped (hidden list must be skipped, because this message makes it visible)
+	if (is_current)
+		SendDlgItemMessageW (network_context->hwnd, IDC_NETWORK, WM_SETREDRAW, FALSE, 0);
+
 	if (is_refresh)
 		_app_listview_addnetworkitems (network_context->hwnd, hashes);
 
@@ -970,23 +977,24 @@ VOID _app_network_printlistviewtable (
 			_app_listview_updateby_param (network_context->hwnd, app_hash, PR_SETITEM_REDRAW, TRUE); // redraw listview item
 	}
 
-	tab_context = _app_listview_getcontext (network_context->hwnd, INT_ERROR);
-
 	// hidden list gets updated when its tab is selected
-	if (!tab_context || tab_context->listview_id != IDC_NETWORK)
+	if (!is_current)
 		return;
 
 	// refresh network tab (traffic counters change on every pass)
 	if (is_refresh)
 	{
-		_app_listview_updateby_id (network_context->hwnd, IDC_NETWORK, PR_UPDATE_NORESIZE);
+		_app_listview_updateby_id (network_context->hwnd, IDC_NETWORK, PR_UPDATE_NORESIZE | PR_UPDATE_NOREDRAW);
 	}
 	else
 	{
 		_app_listview_refreshgroups (network_context->hwnd, IDC_NETWORK);
 		_app_listview_sort (network_context->hwnd, IDC_NETWORK, INT_ERROR, FALSE);
-		_r_listview_redraw (network_context->hwnd, IDC_NETWORK);
 	}
+
+	SendDlgItemMessageW (network_context->hwnd, IDC_NETWORK, WM_SETREDRAW, TRUE, 0);
+
+	_r_listview_redraw (network_context->hwnd, IDC_NETWORK);
 }
 
 VOID _app_network_removeitem (

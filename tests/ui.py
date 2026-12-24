@@ -51,7 +51,13 @@ class App:
     def post(s,i): U.PostMessageW(s.h,0x111,i,0)
     def op(s,o,l=0,id=0): s.send(0x8000+99,o|(id<<16),l)
     def log(s):
-        p=s.d+'/test.log';t=open(p,encoding='utf-8-sig').read() if os.path.exists(p) else '';open(p,'w').close();return t
+        p=s.d+'/test.log'
+        for _ in range(200):  # the program may be writing right now
+            try:
+                if not os.path.exists(p): return ''
+                with open(p,'r+',encoding='utf-8-sig') as f: t=f.read();f.seek(0);f.truncate();return t
+            except PermissionError: time.sleep(.01)
+        raise Exception('log is locked')
     def dump(s,id=0):
         s.log();s.op(1,0,id);r=[]
         for l in s.log().split('\n'):
